@@ -1,114 +1,70 @@
-# 📱 IoT Image Classifier
+# Classifieur d'images avec apprentissage continu
 
-Application mobile **React Native / Expo** pour classifier des images en temps réel avec un modèle **TensorFlow Lite** — tout s'exécute localement sur l'appareil, sans connexion internet.
+Application React Native / Expo qui reconnaît le contenu d'une photo et à qui on peut apprendre de nouvelles classes en quelques exemples. Tout le calcul se fait sur l'appareil : aucune photo n'est envoyée.
 
-Projet réalisé dans le cadre du cours **Continual, Online and Lifelong Learning for IoT** — Université de Rouen Normandie.
+Projet réalisé dans le cadre du cours *Continual, Online and Lifelong Learning for IoT*, Université de Rouen Normandie.
 
----
+<img src="docs/capture.jpg" width="320" alt="Une photo de tournesol reconnue après apprentissage de quatre classes">
 
-## ✨ Fonctionnalités
+## Fonctionnement
 
-- 📷 Import d'images depuis la galerie
-- ⚡ Inférence TFLite locale (edge, pas de cloud)
-- 📊 Affichage du top-5 des classes avec barres de confiance animées
-- 🌙 Interface dark theme IoT
-- 🌐 Compatible web, Android et iOS
+1. **Reconnaissance.** MobileNet v1 (alpha 0,50, entraîné par Google sur ImageNet) tourne avec TensorFlow.js et propose cinq classes parmi 1000, avec leurs noms anglais. Le modèle est embarqué dans `assets/mobilenet.json`, avec des poids ramenés à 16 bits (2,7 Mo).
+2. **Apprentissage.** Le réseau produit aussi une empreinte de 512 nombres par image. Pour chaque classe apprise, l'application garde la moyenne des empreintes de ses photos, puis choisit la classe la plus proche (*nearest class mean*). Ajouter une classe ne modifie pas les autres, donc rien n'est oublié, et aucune photo n'est conservée.
 
----
+## Résultats mesurés
 
-## 🚀 Lancer le projet
+Cinq fleurs du jeu [flower_photos](https://www.tensorflow.org/datasets/catalog/tf_flowers), 40 photos de test par classe, jamais montrées pendant l'apprentissage. Le hasard donnerait 20 %.
 
-### Prérequis
-- [Node.js](https://nodejs.org) version 18 ou plus
-- npm
+| Photos apprises par classe | 1 | 5 | 10 | 20 |
+|---|---|---|---|---|
+| Justesse | 50,5 % | 59,0 % | 59,0 % | 73,5 % |
 
-### Installation
+Classes apprises l'une après l'autre, 20 photos chacune, justesse sur toutes les classes déjà vues :
 
-```bash
-# Cloner le repo
-git clone https://github.com/SABIMOU/IOT.git
-cd IOT
+| Nombre de classes | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|
+| Moyennes par classe (l'application) | 81,3 % | 82,5 % | 77,5 % | 73,5 % |
+| Classifieur entraîné par gradient sur la dernière classe seulement | 50,0 % | 33,3 % | 25,0 % | 20,0 % |
 
-# Installer les dépendances
-npm install
+La deuxième ligne montre l'oubli catastrophique : ce classifieur ne reconnaît plus que la dernière classe apprise.
 
-# Lancer en mode web
-npx expo start --web
-```
-
-L'app s'ouvre automatiquement sur **http://localhost:8081**
-
-### Lancer sur Android
+Pour refaire la mesure (environ trois minutes) :
 
 ```bash
-# Installer Expo Go sur ton téléphone (Play Store)
-npx expo start
-# Scanner le QR code avec Expo Go
+curl -O https://storage.googleapis.com/download.tensorflow.org/example_images/flower_photos.tgz
+tar xzf flower_photos.tgz
+npx tsx scripts/evaluer.ts flower_photos
 ```
 
----
+## Lancer
 
-## 🧠 Ajouter ton modèle TFLite
+Il faut Node.js 20 ou plus.
 
-1. Place ton fichier modèle dans `assets/model.tflite`
-2. Crée le fichier de labels `assets/labels.txt` (une classe par ligne) :
-```
-Chat
-Chien
-Oiseau
-Voiture
-...
-```
-3. Modifie la constante `LABELS` dans `App.tsx` avec tes classes
-
-### Convertir un modèle Keras en TFLite (Python)
-
-```python
-import tensorflow as tf
-
-model = tf.keras.models.load_model('mon_modele.h5')
-converter = tf.lite.TFLiteConverter.from_keras_model(model)
-converter.optimizations = [tf.lite.Optimize.DEFAULT]
-tflite_model = converter.convert()
-
-with open('model.tflite', 'wb') as f:
-    f.write(tflite_model)
+```bash
+npm ci
+npx expo start --web   # dans le navigateur
+npx expo start         # sur téléphone, avec une version d'Expo Go compatible SDK 54
+npm test               # 8 tests, dont la reconnaissance de vraies photos
+npm run typecheck
 ```
 
----
+## Organisation
 
-## 📁 Structure du projet
+| Fichier | Rôle |
+|---|---|
+| `App.tsx` | Écran |
+| `src/ia/modele.ts` | Chargement de MobileNet, prédictions et empreinte |
+| `src/ia/apprentissage.ts` | Apprentissage continu, sans dépendance |
+| `src/ia/image.ts` | Découpe et lecture des pixels |
+| `src/ia/moteur.ts`, `moteur.web.ts` | Calcul sur téléphone et dans le navigateur |
+| `scripts/` | Préparation du modèle et évaluation |
 
-```
-IOT/
-├── App.tsx              ← Application principale + UI
-├── assets/
-│   ├── model.tflite     ← Ton modèle TFLite (à ajouter)
-│   └── labels.txt       ← Tes labels (à ajouter)
-├── app.json             ← Configuration Expo
-└── package.json         ← Dépendances
-```
+## Limites
 
----
+- Vérifié dans Chrome, où le calcul passe par WebGL. L'application se compile pour Android, mais n'a pas encore été essayée sur un téléphone.
+- Sur téléphone, le calcul se fait en JavaScript pour rester compatible avec Expo Go. Dans Hermes, le moteur JavaScript de React Native, une analyse a pris 6 secondes sur un serveur : il faut s'attendre à plusieurs secondes. Un module natif comme `react-native-fast-tflite` serait bien plus rapide, au prix d'une compilation dédiée.
+- MobileNet 0,50 est un petit modèle : il se trompe souvent sur les sujets inhabituels. Il ne connaît par exemple pas le tournesol, qu'il faut lui apprendre.
 
-## 📦 Dépendances principales
+## Crédits
 
-| Package | Rôle |
-|---------|------|
-| `expo` | Framework mobile |
-| `expo-image-picker` | Accès galerie / caméra |
-| `expo-linear-gradient` | UI gradient |
-| `react-native-web` | Support navigateur web |
-
----
-
-## 🔗 Lien avec les cours
-
-| Concept | Application |
-|---------|-------------|
-| Edge Deployment | Inférence TFLite 100% locale |
-| Continual Learning | Le modèle peut être mis à jour sans réentraîner depuis zéro |
-| Self-Adaptive IoT | L'app peut déclencher une adaptation si la confiance est trop faible |
-| Federated Learning | Les updates locaux peuvent être remontés vers un serveur FL |
-
----
+MobileNet et ses poids : Google, licence Apache 2.0. Images de test : scikit-image, domaine public. Photo de la capture : voir `docs/CREDITS.md`.

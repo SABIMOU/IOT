@@ -1,0 +1,1 @@
+Photo de `capture.jpg` : [capt_tain Tom, Flickr](https://www.flickr.com/photos/87744089@N08/13117907313/), licence [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), jeu de données flower_photos.
